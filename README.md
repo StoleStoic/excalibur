@@ -13,9 +13,8 @@ patches in this repository, so every change Excalibur makes is reviewable.
 
 Early. The project compiles and packages on GitHub Actions: the first full
 build (Chromium 158.0.8127.36) produced an installer and a portable zip that
-carry the Excalibur name and identity. That installer has not yet been
-installed and exercised on a real Windows machine, and there is no signed
-release.
+carry the Excalibur name and identity. It installs and opens on Windows 11. Releases are
+unsigned.
 
 ## What you get
 
@@ -46,7 +45,7 @@ Added by Excalibur (`patches/excalibur/`):
 | `flags.excalibur.gn` | Build flags merged over upstream's. |
 | `build.py` | Stages the merged tree, runs the upstream build, packages the result. |
 | `devutils/check_patches.py` | Fast check that the patches apply to the pinned Chromium. |
-| `.github/workflows/` | `check` (every PR), `build` (tags / manual), `upstream-update` (daily). |
+| `.github/workflows/` | `check` (every PR), `build` and `release` (manual), `upstream-update` (daily). |
 
 ## Building
 
@@ -67,9 +66,10 @@ The installer and a portable zip are written to `dist\`. `--stage-dir` should
 be a short path; the Chromium source and build output live under it and are
 kept between runs.
 
-Without a Windows machine: push a tag (or run the `build` workflow manually)
-and GitHub Actions builds it in resumable stages, then attaches the installer
-to a release.
+Without a Windows machine: run the `build` workflow from the Actions tab.
+GitHub Actions builds it in resumable stages (about 39 hours) and attaches the
+installer and zip to the run. After installing and trying that build, run the
+`release` workflow with the build run's ID to publish it as a release.
 
 ## Changing the browser
 
@@ -91,14 +91,13 @@ time Chromium updates.
 Most of a browser's security is how quickly it ships Chromium's fixes, which
 arrive roughly weekly. The `upstream-update` workflow opens a pull request for
 each new upstream release and reports whether the patches still apply. Merge
-it, push a tag, and a release is built. Treat a stale release as a security
+it, run `build`, try the result, then run `release`. Treat a stale release as a security
 bug.
 
 ## Roadmap
 
 In rough priority order:
 
-1. **Install and smoke-test the first build** on Windows; publish a first release.
 2. **Automatic updates.** Upstream has no updater. Until Excalibur has one,
    users must install each new version by hand, which is not acceptable for
    non-technical users.

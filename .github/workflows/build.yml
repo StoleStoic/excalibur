@@ -1,5 +1,6 @@
 # Builds the Windows x64 installer and zip.
-# Runs on version tags and on demand (Actions tab > build > Run workflow).
+# Runs on demand (Actions tab > build > Run workflow). Publishing a tested
+# build is a separate step: the `release` workflow.
 name: build
 on:
   workflow_dispatch:
@@ -11,9 +12,6 @@ on:
         type: string
         required: false
         default: ''
-  push:
-    tags:
-      - '*'
 
 permissions:
   contents: read
@@ -123,8 +121,6 @@ jobs:
   package:
     needs: build-16
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
       - name: Ensure build finished
         run: |
@@ -146,8 +142,3 @@ jobs:
           name: excalibur-windows-x64
           path: dist/
           compression-level: 0
-      - name: Publish release
-        if: github.ref_type == 'tag'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Excalibur $GITHUB_REF_NAME" --generate-notes

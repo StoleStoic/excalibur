@@ -1,0 +1,45 @@
+# Publishes the installer and zip from a finished `build` run as a GitHub
+# release. Run it only for a build that has been installed and tried:
+# Actions tab > release > Run workflow, and give the build run's ID (the
+# number at the end of the build run's URL).
+name: release
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: ID of the finished build run to publish
+        type: string
+        required: true
+        default: '45674956147'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: excalibur-windows-x64
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c SHA256SUMS.txt
+          installer=$(ls excalibur_*_installer_x64.exe)
+          version=${installer#excalibur_}
+          version=${version%_installer_x64.exe}
+          sed -e "s/@VERSION@/$version/g" -e "s/@CHROMIUM@/${version%%-*}/g" \
+              -e "s/@RUN_ID@/$RUN_ID/g" -e "s#@REPO@#$GITHUB_REPOSITORY#g" \
+              ../ci/release-notes.md > ../notes.md
+          gh release create "$version" ./* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Excalibur $version" --notes-file ../notes.md
