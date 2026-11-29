@@ -1,23 +1,60 @@
-# Publishes the installer and zip from a finished `build` run as a GitHub
-# release. Run it only for a build that has been installed and tried:
-# Actions tab > release > Run workflow, and give the build run's ID (the
-# number at the end of the build run's URL).
+# Smoke-tests the installer and zip from a finished `build` run and, if the
+# browser starts and renders a page, publishes them as a GitHub release.
+#
+# The `build` workflow calls this automatically when a build succeeds. It can
+# also be run by hand for any finished build run: Actions tab > release > Run
+# workflow, with the build run's ID (the number at the end of its URL).
 name: release
 on:
+  workflow_call:
+    inputs:
+      run_id:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       run_id:
         description: ID of the finished build run to publish
         type: string
         required: true
-        default: '45674956147'
 
 permissions:
   contents: write
   actions: read
 
 jobs:
+  smoke-test:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: excalibur-windows-x64
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Start the browser and render a page
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist -Filter 'excalibur_*_windows_x64.zip' | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath app
+          $exe = Get-ChildItem app -Recurse -Filter chrome.exe | Select-Object -First 1
+          $version = (Get-Item $exe.FullName).VersionInfo
+          "Product: $($version.ProductName) $($version.ProductVersion)"
+          if ($version.ProductName -ne 'Excalibur') { throw "Unexpected product name: $($version.ProductName)" }
+          $page = 'data:text/html,<p>excalibur-smoke-test</p>'
+          $browserArgs = @('--headless', '--disable-gpu', '--no-first-run',
+            "--user-data-dir=$env:RUNNER_TEMP\profile", '--dump-dom', $page)
+          $proc = Start-Process $exe.FullName -ArgumentList $browserArgs -PassThru `
+            -RedirectStandardOutput dom.txt -RedirectStandardError err.txt
+          if (-not $proc.WaitForExit(120000)) { $proc.Kill(); throw 'Browser did not exit within two minutes.' }
+          Get-Content dom.txt
+          if (-not (Select-String -Path dom.txt -Pattern 'excalibur-smoke-test' -Quiet)) {
+            Get-Content err.txt | Select-Object -Last 40
+            throw 'The browser did not render the test page.'
+          }
+
   release:
+    needs: smoke-test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -38,6 +75,10 @@ jobs:
           installer=$(ls excalibur_*_installer_x64.exe)
           version=${installer#excalibur_}
           version=${version%_installer_x64.exe}
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Release $version already exists; nothing to do."
+            exit 0
+          fi
           sed -e "s/@VERSION@/$version/g" -e "s/@CHROMIUM@/${version%%-*}/g" \
               -e "s/@RUN_ID@/$RUN_ID/g" -e "s#@REPO@#$GITHUB_REPOSITORY#g" \
               ../ci/release-notes.md > ../notes.md

@@ -1,9 +1,8 @@
 # Security depends on shipping Chromium updates quickly. Every day this looks
-# for a new ungoogled-chromium-windows release, moves the submodule to it,
-# checks that our patches still apply, and opens a pull request.
-#
-# Requires: Settings > Actions > General > "Allow GitHub Actions to create and
-# approve pull requests".
+# for a new ungoogled-chromium-windows release. If there is one and our patches
+# still apply to it, it moves the project to that release and starts a build;
+# the build publishes itself when it succeeds. If the patches no longer apply,
+# it opens an issue instead, because that needs a person (or Claude) to fix.
 name: upstream-update
 on:
   workflow_dispatch:
@@ -12,7 +11,12 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
+  actions: write
+  issues: write
+
+concurrency:
+  group: upstream-update
+  cancel-in-progress: false
 
 jobs:
   update:
@@ -40,34 +44,37 @@ jobs:
         id: check
         if: steps.bump.outputs.changed == 'true'
         continue-on-error: true
-        run: python3 devutils/check_patches.py 2>&1 | tee check.log
-      - name: Open pull request
-        if: steps.bump.outputs.changed == 'true'
+        run: |
+          set -o pipefail
+          { python3 devutils/check_patches.py && python3 build.py --stage-only; } 2>&1 | tee check.log
+      - name: Update and start a build
+        if: steps.bump.outputs.changed == 'true' && steps.check.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.bump.outputs.tag }}
-          CHECK: ${{ steps.check.outcome }}
         run: |
-          branch="upstream/$TAG"
-          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
-            echo "Pull request branch for $TAG already exists."
-            exit 0
-          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
           git commit --quiet -m "Update upstream to $TAG" upstream/ungoogled-chromium-windows
-          git push --quiet origin "$branch"
+          git push --quiet origin "HEAD:$GITHUB_REF_NAME"
+          gh workflow run build.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+      - name: Report patches that no longer apply
+        if: steps.bump.outputs.changed == 'true' && steps.check.outcome != 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          title="Patches do not apply to upstream $TAG"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq 'length')
+          if [ "$existing" != "0" ]; then
+            echo "Issue already open."
+            exit 0
+          fi
           {
-            echo "Updates ungoogled-chromium-windows to \`$TAG\`."
-            echo
-            echo "Patch check: **$CHECK**"
+            echo "A new upstream release, \`$TAG\`, is out, but Excalibur's patches no longer apply to it, so no build was started."
             echo
             echo '```'
             cat check.log
             echo '```'
-            echo
-            echo "After merging, run the build workflow, try the result, then run the release workflow."
           } > body.md
-          gh pr create --base "${{ github.event.repository.default_branch }}" --head "$branch" \
-            --title "Update upstream to $TAG" --body-file body.md
+          gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file body.md

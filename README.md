@@ -45,7 +45,7 @@ Added by Excalibur (`patches/excalibur/`):
 | `flags.excalibur.gn` | Build flags merged over upstream's. |
 | `build.py` | Stages the merged tree, runs the upstream build, packages the result. |
 | `devutils/check_patches.py` | Fast check that the patches apply to the pinned Chromium. |
-| `.github/workflows/` | `check` (every PR), `build` and `release` (manual), `upstream-update` (daily). |
+| `.github/workflows/` | `upstream-update` (daily) starts `build`, which calls `release`; `check` runs on every change. |
 
 ## Building
 
@@ -67,9 +67,8 @@ be a short path; the Chromium source and build output live under it and are
 kept between runs.
 
 Without a Windows machine: run the `build` workflow from the Actions tab.
-GitHub Actions builds it in resumable stages (about 39 hours) and attaches the
-installer and zip to the run. After installing and trying that build, run the
-`release` workflow with the build run's ID to publish it as a release.
+GitHub Actions builds it in resumable stages (about 39 hours), starts the
+result headless to check that it renders a page, and publishes it as a release.
 
 ## Changing the browser
 
@@ -89,10 +88,16 @@ time Chromium updates.
 ## Staying secure
 
 Most of a browser's security is how quickly it ships Chromium's fixes, which
-arrive roughly weekly. The `upstream-update` workflow opens a pull request for
-each new upstream release and reports whether the patches still apply. Merge
-it, run `build`, try the result, then run `release`. Treat a stale release as a security
-bug.
+arrive roughly weekly. This is automated end to end:
+
+1. `upstream-update` runs daily. When upstream has a new release and the
+   patches still apply, it moves the project to it and starts `build`.
+2. `build` compiles the browser and hands the result to `release`.
+3. `release` smoke-tests it and publishes the installer and zip.
+
+A person is needed only when something breaks: if the patches stop applying,
+`upstream-update` opens an issue; if a build fails, see `ci/README.md`.
+Treat a stale release as a security bug.
 
 ## Roadmap
 
