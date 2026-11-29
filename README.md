@@ -13,8 +13,8 @@ patches in this repository, so every change Excalibur makes is reviewable.
 
 Early. The project compiles and packages on GitHub Actions: the first full
 build (Chromium 158.0.8127.36) produced an installer and a portable zip that
-carry the Excalibur name and identity. It installs and opens on Windows 11. Releases are
-unsigned.
+carry the Excalibur name and identity, and the 158.0.8127.88 build installs
+and opens on Windows. Releases are unsigned.
 
 ## What you get
 
