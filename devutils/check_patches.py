@@ -17,9 +17,11 @@ Requires the `patch` program (GNU patch).
 """
 
 import argparse
+import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -28,6 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 UPSTREAM_WINDOWS = ROOT / 'upstream' / 'ungoogled-chromium-windows'
 UPSTREAM_CORE = UPSTREAM_WINDOWS / 'ungoogled-chromium'
 SOURCE_URL = 'https://raw.githubusercontent.com/chromium/chromium/{version}/{path}'
+API_URL = 'https://api.github.com/repos/chromium/chromium/contents/{path}?ref={version}'
 ENCODING = 'UTF-8'
 
 sys.path.insert(0, str(ROOT))
@@ -61,17 +64,48 @@ def apply(tree, diff_text, strict):
                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
 
 
+def _download(version, path):
+    """
+    Returns one source file at a Chromium tag.
+
+    With GITHUB_TOKEN set (as in CI) this uses the authenticated GitHub API,
+    which is not subject to the anonymous rate limit; otherwise, or if that
+    fails, it uses the public raw URL. Rate limits and server errors are
+    retried; a 404 is final.
+    """
+    token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
+    requests = []
+    if token:
+        requests.append(urllib.request.Request(
+            API_URL.format(version=version, path=path),
+            headers={'Authorization': 'Bearer ' + token,
+                     'Accept': 'application/vnd.github.raw+json'}))
+    requests.append(urllib.request.Request(SOURCE_URL.format(version=version, path=path)))
+
+    last_error = None
+    for attempt, delay in enumerate((0, 5, 15, 30, 60, 120)):
+        time.sleep(delay)
+        for request in requests:
+            try:
+                with urllib.request.urlopen(request, timeout=60) as response:
+                    return response.read()
+            except urllib.error.HTTPError as exc:
+                last_error = 'HTTP {}'.format(exc.code)
+                if exc.code == 404 and request is requests[-1]:
+                    sys.exit('{} does not exist in Chromium {}. If the file moved '
+                             'upstream, the patch needs updating.'.format(path, version))
+            except OSError as exc:
+                last_error = str(exc)
+    sys.exit('Could not download {} for Chromium {} after several attempts ({}). '
+             'This is a network or rate-limit problem, not a patch problem.'.format(
+                 path, version, last_error))
+
+
 def fetch(version, path, cache_dir):
     cached = cache_dir / version / path
     if not cached.exists():
         cached.parent.mkdir(parents=True, exist_ok=True)
-        url = SOURCE_URL.format(version=version, path=path)
-        try:
-            with urllib.request.urlopen(url, timeout=60) as response:
-                cached.write_bytes(response.read())
-        except urllib.error.HTTPError as exc:
-            sys.exit('Could not download {} ({}). If the file moved upstream, the '
-                     'patch needs updating.'.format(url, exc.code))
+        cached.write_bytes(_download(version, path))
     return cached
 
 

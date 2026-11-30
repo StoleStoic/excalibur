@@ -44,6 +44,8 @@ jobs:
         id: check
         if: steps.bump.outputs.changed == 'true'
         continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           { python3 devutils/check_patches.py && python3 build.py --stage-only; } 2>&1 | tee check.log

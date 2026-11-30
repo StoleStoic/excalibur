@@ -17,4 +17,6 @@ jobs:
         with:
           submodules: recursive
       - run: python3 devutils/check_patches.py
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - run: python3 build.py --stage-only
