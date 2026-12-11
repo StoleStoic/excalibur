@@ -29,6 +29,16 @@ UPSTREAM = ROOT / 'upstream' / 'ungoogled-chromium-windows'
 ENCODING = 'UTF-8'
 NAME = 'excalibur'
 
+# How long one CI stage may compile before it saves its progress and hands
+# over to the next stage. GitHub cancels a job at 6 hours, and besides
+# compiling a stage spends up to about 95 minutes downloading and unpacking
+# the previous stage's build tree and packing and uploading its own. A stage
+# that is cancelled while uploading loses the whole build, because the previous
+# saved tree has already been deleted by then. Upstream's value (4.5 hours
+# since 159) leaves no margin on GitHub-hosted runners.
+CI_STAGE_COMPILE_HOURS = 3.75
+_CI_TIMEOUT_RE = re.compile(r'(_run_build_process_timeout\(\*ninja_commandline, timeout=)[0-9.]+(\*60\*60\))')
+
 # Never touched when re-staging: holds the 100 GB source tree and build output.
 _PRESERVED = {'build'}
 _FLAG_RE = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=')
@@ -79,6 +89,18 @@ def merge_flags(stage_dir):
     return ours
 
 
+def limit_ci_stage_time(stage_dir):
+    """Sets the staged upstream build.py's per-stage compile time for CI."""
+    script = stage_dir / 'build.py'
+    text, count = _CI_TIMEOUT_RE.subn(
+        r'\g<1>{}\g<2>'.format(CI_STAGE_COMPILE_HOURS),
+        script.read_text(encoding=ENCODING))
+    if count != 1:
+        sys.exit('Could not find the CI build timeout in upstream build.py; '
+                 'update _CI_TIMEOUT_RE in build.py.')
+    script.write_text(text, encoding=ENCODING)
+
+
 def stage(stage_dir):
     """Creates/refreshes the merged build tree in stage_dir."""
     if not (UPSTREAM / 'build.py').exists():
@@ -109,6 +131,7 @@ def stage(stage_dir):
     with (stage_dir / 'patches' / 'series').open('a', encoding=ENCODING) as series:
         series.write('\n' + '\n'.join(entries) + '\n')
 
+    limit_ci_stage_time(stage_dir)
     flags = merge_flags(stage_dir)
     print('Staged {} with {} Excalibur patch(es) and {} flag override(s)'.format(
         stage_dir, len(entries), len(flags)))
