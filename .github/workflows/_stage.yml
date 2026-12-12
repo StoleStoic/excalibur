@@ -41,6 +41,17 @@ jobs:
         run: python excalibur/build.py --stage-only --stage-dir .
       - name: Prepare
         uses: ./.github/actions/prepare
+      # Two stages of the first 159 builds died with "the hosted runner lost
+      # communication with the server", which is what running out of memory
+      # looks like on a hosted runner. A larger page file is the usual remedy.
+      # It must never be the reason a build fails, hence continue-on-error.
+      - name: Enlarge the page file
+        continue-on-error: true
+        uses: al-cheb/configure-pagefile-action@9b6da52fb72a3c6147c1aad2df22d8d905681adc # v1.5
+        with:
+          minimum-size: 8GB
+          maximum-size: 16GB
+          disk-root: 'C:'
       - name: Download build tree from run ${{ inputs.resume_run_id }}
         if: inputs.resume_run_id != ''
         uses: actions/download-artifact@v8
